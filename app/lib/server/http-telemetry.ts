@@ -114,10 +114,13 @@ export const createTelemetryMiddleware =
           if (res.locals[METRICS_HANDLED_LOCAL]) return METRICS_PATH
           if (res.locals[ROUTER_HANDLED_LOCAL]) return matchedRoute
           const status = res.statusCode
-          if (status >= 300 && status < 400) return REDIRECT_ROUTE
-          if (res.locals[STATIC_SERVED_LOCAL]) {
+          if (
+            res.locals[STATIC_SERVED_LOCAL] &&
+            (status < 300 || status === 304 || status >= 400)
+          ) {
             return assetRoute ?? STATIC_ROUTE_PATTERN
           }
+          if (status >= 300 && status < 400) return REDIRECT_ROUTE
           return UNMATCHED_ROUTE
         }
 

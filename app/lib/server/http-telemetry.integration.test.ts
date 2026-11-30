@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http'
+import { createServer, get, type Server } from 'node:http'
 import path from 'node:path'
 
 import express from 'express'
@@ -10,17 +10,21 @@ import {
   markStaticServed,
 } from './http-telemetry.ts'
 import { createHttpMetrics } from './metrics.ts'
+import { resolveAssetPattern, resolveRoutePattern } from './route-pattern.ts'
 
 describe('Express telemetry integration', () => {
   const metrics = createHttpMetrics(new Registry())
   let server: Server
+  let baseUrl: string
 
   beforeAll(async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     const app = express()
     app.use(
       createTelemetryMiddleware({
-        resolveRoute: () => '/*',
+        resolveRoute: (pathname) =>
+          resolveRoutePattern({ root: { id: 'root', path: '/' } }, pathname),
+        resolveAssetRoute: resolveAssetPattern,
         isProduction: true,
         metrics,
       })
@@ -34,8 +38,11 @@ describe('Express telemetry integration', () => {
     server = createServer(app)
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
-      server.listen(43123, '127.0.0.1', resolve)
+      server.listen(0, '127.0.0.1', resolve)
     })
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('No port')
+    baseUrl = `http://127.0.0.1:${address.port}`
   })
 
   afterAll(async () => {
@@ -47,7 +54,7 @@ describe('Express telemetry integration', () => {
 
   it('distinguishes served files, redirects and malformed paths', async () => {
     const request = (path: string) =>
-      fetch(`http://127.0.0.1:43123${path}`, {
+      fetch(`${baseUrl}${path}`, {
         redirect: 'manual',
         signal: AbortSignal.timeout(2000),
       })
@@ -60,10 +67,37 @@ describe('Express telemetry integration', () => {
     expect(body).toContain('route="unmatched",status="400"')
   })
 
+  it('labels conditional static file responses with their asset routes', async () => {
+    for (const [url, route] of [
+      ['/assets/robots.txt', '/assets/*'],
+      ['/robots.txt', '/static/*'],
+    ]) {
+      const initial = await fetch(`${baseUrl}${url}`)
+      const etag = initial.headers.get('etag')
+      expect(etag).toBeTruthy()
+      const status = await new Promise<number | undefined>(
+        (resolve, reject) => {
+          get(
+            `${baseUrl}${url}`,
+            { headers: { 'If-None-Match': etag! } },
+            (res) => {
+              res.resume()
+              res.on('end', () => resolve(res.statusCode))
+            }
+          ).on('error', reject)
+        }
+      )
+      expect(status).toBe(304)
+      expect(await metrics.registry.metrics()).toContain(
+        `route="${route}",status="304"`
+      )
+    }
+  })
+
   it('excludes all Express-matched metrics endpoint variants', async () => {
     const before = await metrics.registry.metrics()
     for (const route of ['/api/metrics', '/api/metrics/', '/API/METRICS']) {
-      expect((await fetch(`http://127.0.0.1:43123${route}`)).status).toBe(200)
+      expect((await fetch(`${baseUrl}${route}`)).status).toBe(200)
     }
     expect(await metrics.registry.metrics()).toBe(before)
   })
