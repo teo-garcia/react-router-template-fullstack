@@ -25,7 +25,10 @@ import {
   resolveAssetPattern,
   resolveRoutePattern,
 } from './app/lib/server/route-pattern.ts'
-import { createGracefulShutdown } from './app/lib/server/shutdown.ts'
+import {
+  closeConnectionsOnDrain,
+  createGracefulShutdown,
+} from './app/lib/server/shutdown.ts'
 import { initTracing, isTracingEnabled } from './app/lib/server/tracing.ts'
 
 // Real environment variables take precedence over `.env` values.
@@ -70,6 +73,7 @@ if (metricsEnabled) {
 }
 
 const httpServer = createServer()
+const beginConnectionDrain = closeConnectionsOnDrain(httpServer)
 
 let requestHandler: (request: Request) => Promise<Response>
 let resolveRoute: (pathname: string) => string | Promise<string>
@@ -145,11 +149,12 @@ httpServer.listen(port, host, () => {
 // logged), then exit; a bounded timeout prevents a hung shutdown.
 const shutdown = createGracefulShutdown({
   drain: async () => {
-    await new Promise<void>((resolve) => {
-      httpServer.close(() => resolve())
+    beginConnectionDrain()
+    const httpClose = new Promise<void>((resolve, reject) => {
+      httpServer.close((error) => (error ? reject(error) : resolve()))
       httpServer.closeIdleConnections()
     })
-    await viteDevServer?.close()
+    await Promise.all([httpClose, viteDevServer?.close()])
   },
   shutdownTracing: tracing?.shutdown,
 })
