@@ -1,0 +1,144 @@
+import { createServer } from 'node:http'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import { createRequestListener } from '@remix-run/node-fetch-server'
+import compression from 'compression'
+import express from 'express'
+import { collectDefaultMetrics, Registry } from 'prom-client'
+import { createRequestHandler, type ServerBuild } from 'react-router'
+import type { ViteDevServer } from 'vite'
+
+import {
+  createTelemetryMiddleware,
+  markRouterHandled,
+} from './app/lib/server/http-telemetry.ts'
+import {
+  createHttpMetrics,
+  createMetricsHandler,
+  isMetricsEnabled,
+  METRICS_PATH,
+} from './app/lib/server/metrics.ts'
+import {
+  resolveAssetPattern,
+  resolveRoutePattern,
+} from './app/lib/server/route-pattern.ts'
+import { initTracing, isTracingEnabled } from './app/lib/server/tracing.ts'
+
+// Real environment variables take precedence over `.env` values.
+try {
+  process.loadEnvFile()
+} catch {
+  // No `.env` file present; rely on the process environment.
+}
+
+process.env.NODE_ENV ??= 'production'
+const isProduction = process.env.NODE_ENV === 'production'
+
+const readFlag = (name: string): string | undefined => {
+  const index = process.argv.indexOf(name)
+  if (index !== -1) return process.argv[index + 1]
+  const prefix = `${name}=`
+  const inline = process.argv.find((arg) => arg.startsWith(prefix))
+  return inline?.slice(prefix.length)
+}
+
+const parsePort = (value: string | undefined): number | undefined => {
+  if (!value) return undefined
+  const port = Number(value)
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined
+}
+
+const port =
+  parsePort(readFlag('--port')) ?? parsePort(process.env.PORT) ?? 3000
+const host = readFlag('--host') ?? process.env.HOST
+
+// Start tracing before the app is imported so server spans cover startup.
+const tracing = initTracing({
+  enabled: isTracingEnabled(process.env.OTEL_ENABLED),
+  serviceName: process.env.OTEL_SERVICE_NAME,
+})
+
+const metricsEnabled = isMetricsEnabled(process.env.METRICS_ENABLED)
+const registry = new Registry()
+const metrics = metricsEnabled ? createHttpMetrics(registry) : undefined
+if (metricsEnabled) {
+  collectDefaultMetrics({ register: registry })
+}
+
+const httpServer = createServer()
+
+let requestHandler: (request: Request) => Promise<Response>
+let resolveRoute: (pathname: string) => string | Promise<string>
+let viteDevServer: ViteDevServer | undefined
+
+if (isProduction) {
+  const buildUrl = pathToFileURL(path.resolve('build/server/index.js')).href
+  const build = (await import(buildUrl)) as ServerBuild
+  requestHandler = createRequestHandler(build, 'production')
+  resolveRoute = (pathname) => resolveRoutePattern(build.routes, pathname)
+} else {
+  const { createServer: createViteServer } = await import('vite')
+  const devServer = await createViteServer({
+    server: { middlewareMode: true, hmr: { server: httpServer } },
+  })
+  viteDevServer = devServer
+  const loadBuild = () =>
+    devServer.ssrLoadModule(
+      'virtual:react-router/server-build'
+    ) as Promise<ServerBuild>
+  requestHandler = createRequestHandler(loadBuild, 'development')
+  resolveRoute = async (pathname) =>
+    resolveRoutePattern((await loadBuild()).routes, pathname)
+}
+
+const app = express()
+app.disable('x-powered-by')
+app.use(compression())
+app.use(
+  createTelemetryMiddleware({
+    resolveRoute,
+    resolveAssetRoute: resolveAssetPattern,
+    isProduction,
+    metrics,
+    tracer: tracing?.tracer,
+  })
+)
+
+if (viteDevServer) {
+  app.use(viteDevServer.middlewares)
+} else {
+  const clientBuild = path.resolve('build/client')
+  app.use(
+    '/assets',
+    express.static(path.join(clientBuild, 'assets'), {
+      immutable: true,
+      maxAge: '1y',
+    })
+  )
+  app.use(express.static(clientBuild))
+  app.use(express.static(path.resolve('public'), { maxAge: '1h' }))
+}
+
+app.get(
+  METRICS_PATH,
+  createRequestListener(
+    createMetricsHandler({ enabled: metricsEnabled, registry })
+  )
+)
+app.all('*', markRouterHandled, createRequestListener(requestHandler))
+
+httpServer.on('request', app)
+httpServer.listen(port, host, () => {
+  console.log(`[server] http://localhost:${port} (${process.env.NODE_ENV})`)
+})
+
+const shutdown = () => {
+  httpServer.closeIdleConnections()
+  httpServer.close(() => process.exit(0))
+  setTimeout(() => process.exit(0), 5_000).unref()
+  void viteDevServer?.close()
+  void tracing?.shutdown()
+}
+process.once('SIGTERM', shutdown)
+process.once('SIGINT', shutdown)

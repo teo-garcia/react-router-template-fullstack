@@ -51,6 +51,8 @@ WORKDIR /app
 
 COPY --from=production-deps --chown=reactrouter:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=reactrouter:nodejs /app/build ./build
+COPY --from=builder --chown=reactrouter:nodejs /app/server.ts ./server.ts
+COPY --from=builder --chown=reactrouter:nodejs /app/app/lib/server ./app/lib/server
 COPY --from=builder --chown=reactrouter:nodejs /app/package.json ./package.json
 
 USER reactrouter
@@ -65,4 +67,4 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD node -e "require('http').get('http://localhost:3000/api/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"
 
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["node", "node_modules/@react-router/serve/bin.js", "./build/server/index.js"]
+CMD ["node", "--enable-source-maps", "server.ts"]

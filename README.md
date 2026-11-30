@@ -20,15 +20,16 @@ ecosystem
 
 ## Features
 
-| Category         | Technologies                             |
-| ---------------- | ---------------------------------------- |
-| **Framework**    | React Router 7 with file-based routing   |
-| **Bundler**      | Vite 7 for fast builds and HMR           |
-| **UI**           | React 19, Tailwind CSS 4, Lucide Icons   |
-| **Data**         | TanStack Query for server state          |
-| **Type Safety**  | TypeScript with strict mode              |
-| **Testing**      | Vitest, Testing Library, Playwright, MSW |
-| **Code Quality** | ESLint, Prettier, Husky, lint-staged     |
+| Category          | Technologies                                                    |
+| ----------------- | --------------------------------------------------------------- |
+| **Framework**     | React Router 7 with file-based routing                          |
+| **Bundler**       | Vite 7 for fast builds and HMR                                  |
+| **UI**            | React 19, Tailwind CSS 4, Lucide Icons                          |
+| **Data**          | TanStack Query for server state                                 |
+| **Type Safety**   | TypeScript with strict mode                                     |
+| **Testing**       | Vitest, Testing Library, Playwright, MSW                        |
+| **Observability** | Prometheus metrics, request IDs, structured logs, OpenTelemetry |
+| **Code Quality**  | ESLint, Prettier, Husky, lint-staged                            |
 
 ---
 
@@ -75,15 +76,17 @@ Run `make help` to list the available shortcuts for the pnpm scripts.
 
 ## Project Structure
 
-| Path              | Purpose                     |
-| ----------------- | --------------------------- |
-| `app/`            | Application source          |
-| `app/routes/`     | File-based routes           |
-| `app/components/` | Shared UI components        |
-| `app/lib/`        | Configuration and utilities |
-| `app/root.tsx`    | Root layout                 |
-| `public/`         | Static assets               |
-| `e2e/`            | Playwright E2E tests        |
+| Path              | Purpose                                                    |
+| ----------------- | ---------------------------------------------------------- |
+| `app/`            | Application source                                         |
+| `app/routes/`     | File-based routes                                          |
+| `app/components/` | Shared UI components                                       |
+| `app/lib/`        | Configuration and utilities                                |
+| `app/lib/server/` | Server-only telemetry (metrics, logs, traces, request ids) |
+| `app/root.tsx`    | Root layout                                                |
+| `server.ts`       | Custom server entry (dev and production) with telemetry    |
+| `public/`         | Static assets                                              |
+| `e2e/`            | Playwright E2E tests                                       |
 
 ---
 
@@ -100,15 +103,50 @@ React Router framework conventions own route-state wiring:
 
 ---
 
+## Observability
+
+`server.ts` is the custom server entry for both `pnpm dev` (Vite middleware
+mode) and `pnpm start` (production build). It wraps every response with
+telemetry while keeping React Router's request handling untouched:
+
+- **Metrics**: `GET /api/metrics` serves Prometheus text format
+  (`text/plain; version=0.0.4`) via `prom-client`, including default Node
+  process metrics. `http_requests_total` (counter) and
+  `http_request_duration_seconds` (histogram) use the labels `method`, `route`,
+  and `status`. `route` is the matched route pattern (e.g. `/api/health`,
+  `/tasks/:id`), never a raw path with ids. Served static assets use bounded
+  labels (`/assets/*` for hashed build assets, `/static/*` for other files), and
+  the served catch-all keeps its `/*` pattern; `route="unmatched"` is reserved
+  for requests no route or asset handler serves. Scrapes of `/api/metrics`
+  itself are not counted.
+- **Request IDs**: a valid incoming `x-request-id` (1-128 chars of
+  `[A-Za-z0-9._-]`) is echoed; otherwise a UUID is generated. Every response
+  carries the `x-request-id` header.
+- **Logs**: one JSON line per request on stdout in production (`timestamp`,
+  `level`, `msg: "request"`, `method`, `route`, `status`, `duration_ms`,
+  `request_id`); human-readable in development.
+- **Traces**: when `OTEL_ENABLED=true`, the OpenTelemetry SDK exports server
+  request spans over OTLP/HTTP. The app starts and serves normally even when no
+  collector is running.
+
+| Variable                      | Default                           | Purpose                                          |
+| ----------------------------- | --------------------------------- | ------------------------------------------------ |
+| `METRICS_ENABLED`             | `true`                            | Set to `false` to make `/api/metrics` return 404 |
+| `OTEL_ENABLED`                | `false`                           | Set to `true` to start the trace SDK             |
+| `OTEL_SERVICE_NAME`           | `react-router-template-fullstack` | Service name attached to spans                   |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4318`           | OTLP/HTTP collector endpoint (standard variable) |
+
+---
+
 ## Security Headers
 
 `vercel.json` owns the deployment header baseline for this template: Content
 Security Policy, Cross-Origin-Opener-Policy, Permissions-Policy,
 Referrer-Policy, X-Content-Type-Options, and X-Frame-Options.
 
-Local `react-router-serve` preview does not provide a global header hook. HSTS
-is intentionally deployment-owned because TLS termination and domain preload
-policy belong to the hosting layer.
+The local production preview (`pnpm start`) does not add deployment security
+headers. HSTS is intentionally deployment-owned because TLS termination and
+domain preload policy belong to the hosting layer.
 
 ---
 

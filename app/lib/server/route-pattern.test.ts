@@ -1,0 +1,98 @@
+import {
+  resolveAssetPattern,
+  resolveRoutePattern,
+  type RouteManifest,
+} from './route-pattern.ts'
+
+const manifest: RouteManifest = {
+  root: { id: 'root' },
+  'routes/api.health': {
+    id: 'routes/api.health',
+    parentId: 'root',
+    path: 'api/health',
+  },
+  'routes/task': { id: 'routes/task', parentId: 'root', path: 'tasks/:id' },
+  'routes/index': { id: 'routes/index', parentId: 'root', index: true },
+  'routes/not-found': { id: 'routes/not-found', parentId: 'root', path: '*' },
+}
+
+describe('resolveRoutePattern', () => {
+  it('labels an id path with its route pattern, never the raw id', () => {
+    expect(resolveRoutePattern(manifest, '/tasks/123')).toBe('/tasks/:id')
+    expect(resolveRoutePattern(manifest, '/tasks/abc-9')).toBe('/tasks/:id')
+  })
+
+  it('labels static routes with their pattern', () => {
+    expect(resolveRoutePattern(manifest, '/api/health')).toBe('/api/health')
+  })
+
+  it('labels the index route as /', () => {
+    expect(resolveRoutePattern(manifest, '/')).toBe('/')
+  })
+
+  it('labels served catch-all requests with the /* pattern', () => {
+    expect(resolveRoutePattern(manifest, '/no/such/path')).toBe('/*')
+    expect(resolveRoutePattern(manifest, '/assets/app-abc123.js')).toBe('/*')
+  })
+
+  it('labels paths no route matches as unmatched', () => {
+    const withoutCatchAll: RouteManifest = {
+      root: { id: 'root' },
+      'routes/api.health': {
+        id: 'routes/api.health',
+        parentId: 'root',
+        path: 'api/health',
+      },
+    }
+    expect(resolveRoutePattern(withoutCatchAll, '/no/such/path')).toBe(
+      'unmatched'
+    )
+  })
+
+  it('ignores query strings when given a bare pathname', () => {
+    expect(resolveRoutePattern(manifest, '/tasks/123')).toBe('/tasks/:id')
+  })
+
+  it('joins nested route patterns', () => {
+    const nested: RouteManifest = {
+      root: { id: 'root' },
+      org: { id: 'org', parentId: 'root', path: 'orgs/:orgId' },
+      team: { id: 'team', parentId: 'org', path: 'teams/:teamId' },
+      'not-found': { id: 'not-found', parentId: 'root', path: '*' },
+    }
+    expect(resolveRoutePattern(nested, '/orgs/7/teams/42')).toBe(
+      '/orgs/:orgId/teams/:teamId'
+    )
+  })
+
+  it('labels a nested index route with its parent pattern', () => {
+    const nested: RouteManifest = {
+      root: { id: 'root' },
+      dashboard: { id: 'dashboard', parentId: 'root', path: 'dashboard' },
+      'dashboard-index': {
+        id: 'dashboard-index',
+        parentId: 'dashboard',
+        index: true,
+      },
+      'not-found': { id: 'not-found', parentId: 'root', path: '*' },
+    }
+    expect(resolveRoutePattern(nested, '/dashboard')).toBe('/dashboard')
+  })
+
+  it('handles an empty manifest', () => {
+    expect(resolveRoutePattern({}, '/anything')).toBe('unmatched')
+  })
+})
+
+describe('resolveAssetPattern', () => {
+  it('labels hashed build assets with a bounded prefix pattern', () => {
+    expect(resolveAssetPattern('/assets/app-abc123.js')).toBe('/assets/*')
+    expect(resolveAssetPattern('/assets/nested/chunk.js')).toBe('/assets/*')
+  })
+
+  it('does not claim non-asset paths', () => {
+    expect(resolveAssetPattern('/favicon.ico')).toBeUndefined()
+    expect(resolveAssetPattern('/assets')).toBeUndefined()
+    expect(resolveAssetPattern('/api/health')).toBeUndefined()
+  })
+})
