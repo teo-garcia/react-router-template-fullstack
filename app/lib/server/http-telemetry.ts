@@ -12,12 +12,16 @@ import {
   ATTR_HTTP_ROUTE,
   ATTR_URL_PATH,
 } from '@opentelemetry/semantic-conventions'
-import type { NextFunction, Request, Response } from 'express'
+import type { NextFunction, Request, RequestHandler, Response } from 'express'
 
 import { type HttpMetrics, METRICS_PATH, normalizeMethod } from './metrics.ts'
 import { REQUEST_ID_HEADER, resolveRequestId } from './request-id.ts'
 import { createRequestLogEntry, logRequest } from './request-log.ts'
-import { STATIC_ROUTE_PATTERN, UNMATCHED_ROUTE } from './route-pattern.ts'
+import {
+  REDIRECT_ROUTE,
+  STATIC_ROUTE_PATTERN,
+  UNMATCHED_ROUTE,
+} from './route-pattern.ts'
 
 /**
  * `res.locals` flag set right before the React Router handler runs. It lets
@@ -25,6 +29,12 @@ import { STATIC_ROUTE_PATTERN, UNMATCHED_ROUTE } from './route-pattern.ts'
  * static asset handlers once the response finishes.
  */
 export const ROUTER_HANDLED_LOCAL = 'telemetryRouterHandled'
+
+/** `res.locals` flag set while a static asset handler owns the response. */
+export const STATIC_SERVED_LOCAL = 'telemetryStaticServed'
+
+/** `res.locals` flag set right before the metrics endpoint handler runs. */
+export const METRICS_HANDLED_LOCAL = 'telemetryMetricsHandled'
 
 export const markRouterHandled = (
   _req: Request,
@@ -34,6 +44,31 @@ export const markRouterHandled = (
   res.locals[ROUTER_HANDLED_LOCAL] = true
   next()
 }
+
+export const markMetricsHandled = (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  res.locals[METRICS_HANDLED_LOCAL] = true
+  next()
+}
+
+/**
+ * Wraps a static handler so `STATIC_SERVED_LOCAL` is true only while the
+ * handler owns the response. Any fall-through (missing file, decode error,
+ * directory redirect handled elsewhere) clears the flag, so unserved
+ * responses are never mislabelled as served assets.
+ */
+export const markStaticServed =
+  (serve: RequestHandler): RequestHandler =>
+  (req, res, next) => {
+    res.locals[STATIC_SERVED_LOCAL] = true
+    serve(req, res, (err?: unknown) => {
+      res.locals[STATIC_SERVED_LOCAL] = false
+      next(err)
+    })
+  }
 
 export type TelemetryOptions = {
   resolveRoute: (pathname: string) => string | Promise<string>
@@ -49,9 +84,10 @@ export type TelemetryOptions = {
  * metrics endpoint itself are logged but never counted.
  *
  * Route labels: router responses use the matched route pattern (the served
- * catch-all keeps `/*`; `unmatched` means no route matched); responses served
+ * catch-all keeps `/*`; `unmatched` means no route matched). Responses served
  * by static asset handlers use bounded asset labels (`/assets/*`,
- * `/static/*`).
+ * `/static/*`). 3xx responses no route matched are `redirect`; any other
+ * response nothing served (e.g. a 400 for a malformed path) is `unmatched`.
  */
 export const createTelemetryMiddleware =
   ({
@@ -75,17 +111,21 @@ export const createTelemetryMiddleware =
       .catch(() => UNMATCHED_ROUTE)
       .then((matchedRoute) => {
         const finalRoute = () => {
-          if (pathname === METRICS_PATH) return METRICS_PATH
-          return res.locals[ROUTER_HANDLED_LOCAL]
-            ? matchedRoute
-            : (assetRoute ?? STATIC_ROUTE_PATTERN)
+          if (res.locals[METRICS_HANDLED_LOCAL]) return METRICS_PATH
+          if (res.locals[ROUTER_HANDLED_LOCAL]) return matchedRoute
+          const status = res.statusCode
+          if (status >= 300 && status < 400) return REDIRECT_ROUTE
+          if (res.locals[STATIC_SERVED_LOCAL]) {
+            return assetRoute ?? STATIC_ROUTE_PATTERN
+          }
+          return UNMATCHED_ROUTE
         }
 
         res.once('finish', () => {
           const durationMs = performance.now() - startedAt
           const status = res.statusCode
           const route = finalRoute()
-          if (metrics && pathname !== METRICS_PATH) {
+          if (metrics && !res.locals[METRICS_HANDLED_LOCAL]) {
             metrics.observeRequest({ method, route, status }, durationMs / 1000)
           }
           logRequest(

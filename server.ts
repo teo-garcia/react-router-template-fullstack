@@ -11,7 +11,9 @@ import type { ViteDevServer } from 'vite'
 
 import {
   createTelemetryMiddleware,
+  markMetricsHandled,
   markRouterHandled,
+  markStaticServed,
 } from './app/lib/server/http-telemetry.ts'
 import {
   createHttpMetrics,
@@ -23,6 +25,7 @@ import {
   resolveAssetPattern,
   resolveRoutePattern,
 } from './app/lib/server/route-pattern.ts'
+import { createGracefulShutdown } from './app/lib/server/shutdown.ts'
 import { initTracing, isTracingEnabled } from './app/lib/server/tracing.ts'
 
 // Real environment variables take precedence over `.env` values.
@@ -106,22 +109,27 @@ app.use(
 )
 
 if (viteDevServer) {
-  app.use(viteDevServer.middlewares)
+  app.use(markStaticServed(viteDevServer.middlewares))
 } else {
   const clientBuild = path.resolve('build/client')
   app.use(
     '/assets',
-    express.static(path.join(clientBuild, 'assets'), {
-      immutable: true,
-      maxAge: '1y',
-    })
+    markStaticServed(
+      express.static(path.join(clientBuild, 'assets'), {
+        immutable: true,
+        maxAge: '1y',
+      })
+    )
   )
-  app.use(express.static(clientBuild))
-  app.use(express.static(path.resolve('public'), { maxAge: '1h' }))
+  app.use(markStaticServed(express.static(clientBuild)))
+  app.use(
+    markStaticServed(express.static(path.resolve('public'), { maxAge: '1h' }))
+  )
 }
 
 app.get(
   METRICS_PATH,
+  markMetricsHandled,
   createRequestListener(
     createMetricsHandler({ enabled: metricsEnabled, registry })
   )
@@ -133,12 +141,17 @@ httpServer.listen(port, host, () => {
   console.log(`[server] http://localhost:${port} (${process.env.NODE_ENV})`)
 })
 
-const shutdown = () => {
-  httpServer.closeIdleConnections()
-  httpServer.close(() => process.exit(0))
-  setTimeout(() => process.exit(0), 5_000).unref()
-  void viteDevServer?.close()
-  void tracing?.shutdown()
-}
+// Drain in-flight requests first, then flush tracing (errors caught and
+// logged), then exit; a bounded timeout prevents a hung shutdown.
+const shutdown = createGracefulShutdown({
+  drain: async () => {
+    await new Promise<void>((resolve) => {
+      httpServer.close(() => resolve())
+      httpServer.closeIdleConnections()
+    })
+    await viteDevServer?.close()
+  },
+  shutdownTracing: tracing?.shutdown,
+})
 process.once('SIGTERM', shutdown)
 process.once('SIGINT', shutdown)
