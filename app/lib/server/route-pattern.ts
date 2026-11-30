@@ -11,6 +11,9 @@ export type RouteManifest = Record<string, RouteManifestEntry | undefined>
 
 export const UNMATCHED_ROUTE = 'unmatched'
 
+/** Bounded label for 3xx responses no route matched (e.g. directory redirects). */
+export const REDIRECT_ROUTE = 'redirect'
+
 /** Bounded label for hashed build assets served under `/assets/`. */
 export const ASSETS_ROUTE_PATTERN = '/assets/*'
 
@@ -19,6 +22,24 @@ export const STATIC_ROUTE_PATTERN = '/static/*'
 
 export const resolveAssetPattern = (pathname: string): string | undefined =>
   pathname.startsWith('/assets/') ? ASSETS_ROUTE_PATTERN : undefined
+
+/**
+ * Mirrors React Router's server URL normalization (default future flags,
+ * basename `/`): `/_root.data` becomes `/`, other `.data` suffixes are
+ * stripped, and trailing slashes are removed before matching.
+ */
+export const normalizeRoutePath = (pathname: string): string => {
+  let normalized = pathname
+  if (normalized === '/_root.data') {
+    normalized = '/'
+  } else if (normalized.endsWith('.data')) {
+    normalized = normalized.replace(/\.data$/, '')
+  }
+  if (normalized !== '/' && normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1)
+  }
+  return normalized
+}
 
 const toMatchableRoutes = (manifest: RouteManifest): RouteObject[] => {
   const nodes = new Map<string, RouteObject>()
@@ -65,7 +86,10 @@ export const resolveRoutePattern = (
   manifest: RouteManifest,
   pathname: string
 ): string => {
-  const matches = matchRoutes(toMatchableRoutes(manifest), pathname)
+  const matches = matchRoutes(
+    toMatchableRoutes(manifest),
+    normalizeRoutePath(pathname)
+  )
   const leaf = matches?.[matches.length - 1]
   if (!leaf) return UNMATCHED_ROUTE
 

@@ -11,6 +11,7 @@ import type { Request, Response } from 'express'
 import {
   createTelemetryMiddleware,
   ROUTER_HANDLED_LOCAL,
+  STATIC_SERVED_LOCAL,
 } from './http-telemetry.ts'
 import { resolveAssetPattern } from './route-pattern.ts'
 import {
@@ -143,7 +144,7 @@ describe('server request spans', () => {
       setHeader: () => void
     }
     res.statusCode = 200
-    res.locals = {}
+    res.locals = { [STATIC_SERVED_LOCAL]: true }
     res.setHeader = () => {}
     const req = {
       method: 'GET',

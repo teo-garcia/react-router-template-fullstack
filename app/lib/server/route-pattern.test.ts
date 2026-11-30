@@ -1,4 +1,5 @@
 import {
+  normalizeRoutePath,
   resolveAssetPattern,
   resolveRoutePattern,
   type RouteManifest,
@@ -49,6 +50,19 @@ describe('resolveRoutePattern', () => {
     )
   })
 
+  it('labels .data requests with their real route', () => {
+    expect(resolveRoutePattern(manifest, '/api/health.data')).toBe(
+      '/api/health'
+    )
+    expect(resolveRoutePattern(manifest, '/_root.data')).toBe('/')
+    expect(resolveRoutePattern(manifest, '/tasks/123.data')).toBe('/tasks/:id')
+  })
+
+  it('normalizes trailing slashes the way the router does', () => {
+    expect(resolveRoutePattern(manifest, '/api/health/')).toBe('/api/health')
+    expect(resolveRoutePattern(manifest, '/tasks/123/')).toBe('/tasks/:id')
+  })
+
   it('ignores query strings when given a bare pathname', () => {
     expect(resolveRoutePattern(manifest, '/tasks/123')).toBe('/tasks/:id')
   })
@@ -94,5 +108,16 @@ describe('resolveAssetPattern', () => {
     expect(resolveAssetPattern('/favicon.ico')).toBeUndefined()
     expect(resolveAssetPattern('/assets')).toBeUndefined()
     expect(resolveAssetPattern('/api/health')).toBeUndefined()
+  })
+})
+
+describe('normalizeRoutePath', () => {
+  it('mirrors React Router data-path normalization', () => {
+    expect(normalizeRoutePath('/_root.data')).toBe('/')
+    expect(normalizeRoutePath('/api/health.data')).toBe('/api/health')
+    expect(normalizeRoutePath('/tasks/123.data')).toBe('/tasks/123')
+    expect(normalizeRoutePath('/api/health/')).toBe('/api/health')
+    expect(normalizeRoutePath('/')).toBe('/')
+    expect(normalizeRoutePath('/api/health')).toBe('/api/health')
   })
 })
