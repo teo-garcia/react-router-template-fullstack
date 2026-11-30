@@ -4,6 +4,7 @@ import path from 'node:path'
 import express from 'express'
 import { Registry } from 'prom-client'
 
+import { createErrorHandler } from './error-handler.ts'
 import {
   createTelemetryMiddleware,
   markMetricsHandled,
@@ -34,7 +35,11 @@ describe('Express telemetry integration', () => {
     app.get('/api/metrics', markMetricsHandled, (_req, res) =>
       res.send('metrics')
     )
+    app.get('/test-error', () => {
+      throw new Error('unexpected failure')
+    })
     app.all('*', (_req, res) => res.sendStatus(404))
+    app.use(createErrorHandler(true))
     server = createServer(app)
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
@@ -60,11 +65,32 @@ describe('Express telemetry integration', () => {
       })
     expect((await request('/robots.txt')).status).toBe(200)
     expect((await request('/assets')).status).toBe(301)
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warningLog = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect((await request('/bad%ZZ')).status).toBe(400)
+    expect(errorLog).not.toHaveBeenCalled()
+    expect(warningLog).not.toHaveBeenCalled()
+    errorLog.mockRestore()
+    warningLog.mockRestore()
     const body = await metrics.registry.metrics()
     expect(body).toContain('route="/static/*",status="200"')
     expect(body).toContain('route="redirect",status="301"')
     expect(body).toContain('route="unmatched",status="400"')
+  })
+
+  it('logs unexpected errors as JSON with the request id and no production stack', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const response = await fetch(`${baseUrl}/test-error`, {
+      headers: { 'x-request-id': 'error-probe' },
+    })
+    expect(response.status).toBe(500)
+    expect(errorLog).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(errorLog.mock.calls[0]?.[0]))).toEqual({
+      level: 'error',
+      request_id: 'error-probe',
+      message: 'unexpected failure',
+    })
+    errorLog.mockRestore()
   })
 
   it('labels conditional static file responses with their asset routes', async () => {

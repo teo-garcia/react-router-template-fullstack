@@ -9,6 +9,7 @@ import { collectDefaultMetrics, Registry } from 'prom-client'
 import { createRequestHandler, type ServerBuild } from 'react-router'
 import type { ViteDevServer } from 'vite'
 
+import { createErrorHandler } from './app/lib/server/error-handler.ts'
 import {
   createTelemetryMiddleware,
   markMetricsHandled,
@@ -139,6 +140,7 @@ app.get(
   )
 )
 app.all('*', markRouterHandled, createRequestListener(requestHandler))
+app.use(createErrorHandler(isProduction))
 
 httpServer.on('request', app)
 httpServer.listen(port, host, () => {

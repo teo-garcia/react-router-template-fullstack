@@ -86,6 +86,13 @@ export const resolveRoutePattern = (
   manifest: RouteManifest,
   pathname: string
 ): string => {
+  // Avoid React Router's warning for invalid escape sequences; Express will
+  // reject the malformed request and telemetry should label it unmatched.
+  try {
+    decodeURI(pathname)
+  } catch {
+    return UNMATCHED_ROUTE
+  }
   const matches = matchRoutes(
     toMatchableRoutes(manifest),
     normalizeRoutePath(pathname)
