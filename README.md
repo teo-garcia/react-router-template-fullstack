@@ -140,13 +140,17 @@ telemetry while keeping React Router's request handling untouched:
 
 ## Security Headers
 
-`vercel.json` owns the deployment header baseline for this template: Content
-Security Policy, Cross-Origin-Opener-Policy, Permissions-Policy,
-Referrer-Policy, X-Content-Type-Options, and X-Frame-Options.
+`app/lib/server/security-headers.ts` is the header baseline: Content Security
+Policy, Cross-Origin-Opener-Policy, Permissions-Policy, Referrer-Policy,
+X-Content-Type-Options, and X-Frame-Options. `server.ts` sends them on every
+response (pages, assets, API, errors), and a unit test keeps them identical to
+`vercel.json`, which applies them on Vercel.
 
-The local production preview (`pnpm start`) does not add deployment security
-headers. HSTS is intentionally deployment-owned because TLS termination and
-domain preload policy belong to the hosting layer.
+HSTS is intentionally deployment-owned because TLS termination and domain
+preload policy belong to the hosting layer.
+
+`pnpm test:e2e` also runs an axe-core accessibility check (serious and critical
+violations fail) on the home and not-found pages in light and dark mode.
 
 ---
 
