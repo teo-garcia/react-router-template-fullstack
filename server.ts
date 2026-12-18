@@ -26,6 +26,7 @@ import {
   resolveAssetPattern,
   resolveRoutePattern,
 } from './app/lib/server/route-pattern.ts'
+import { securityHeaders } from './app/lib/server/security-headers.ts'
 import {
   closeConnectionsOnDrain,
   createGracefulShutdown,
@@ -102,6 +103,10 @@ if (isProduction) {
 
 const app = express()
 app.disable('x-powered-by')
+app.use((_req, res, next) => {
+  for (const [key, value] of securityHeaders) res.setHeader(key, value)
+  next()
+})
 app.use(compression())
 app.use(
   createTelemetryMiddleware({
