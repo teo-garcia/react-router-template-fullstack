@@ -70,23 +70,69 @@ Run `make help` to list the available shortcuts for the pnpm scripts.
 | `pnpm check`        | Run lint, typecheck, format, and tests |
 | `pnpm lint:es`      | Lint and fix with ESLint               |
 | `pnpm lint:ts`      | TypeScript type checking               |
+| `pnpm api:types`    | Regenerate API types from the backend  |
 | `pnpm format`       | Format with Prettier                   |
 
 ---
 
 ## Project Structure
 
-| Path              | Purpose                                                    |
-| ----------------- | ---------------------------------------------------------- |
-| `app/`            | Application source                                         |
-| `app/routes/`     | File-based routes                                          |
-| `app/components/` | Shared UI components                                       |
-| `app/lib/`        | Configuration and utilities                                |
-| `app/lib/server/` | Server-only telemetry (metrics, logs, traces, request ids) |
-| `app/root.tsx`    | Root layout                                                |
-| `server.ts`       | Custom server entry (dev and production) with telemetry    |
-| `public/`         | Static assets                                              |
-| `e2e/`            | Playwright E2E tests                                       |
+| Path              | Purpose                                                 |
+| ----------------- | ------------------------------------------------------- |
+| `app/`            | Application source                                      |
+| `app/routes/`     | File-based routes                                       |
+| `app/components/` | Shared UI components                                    |
+| `app/lib/`        | Configuration and utilities                             |
+| `app/lib/server/` | Server-only code (telemetry, backend forwarding)        |
+| `app/root.tsx`    | Root layout                                             |
+| `server.ts`       | Custom server entry (dev and production) with telemetry |
+| `public/`         | Static assets                                           |
+| `e2e/`            | Playwright E2E tests                                    |
+
+---
+
+## Connecting a Backend
+
+Any backend template that serves `/api/v1/tasks` can be used (Nest, Spring, Gin,
+FastAPI, ...). Set the server-only `API_BASE_URL` and the browser keeps calling
+same-origin `/api/v1/*`:
+
+```bash
+# in the backend: run it on another port (Nest, Spring and Gin default to 3000)
+PORT=3001 pnpm start        # or the backend's equivalent
+
+# in this app
+API_BASE_URL=http://localhost:3001 pnpm dev
+```
+
+`app/routes/api.v1.$.ts` forwards the method, query, body, `content-type`,
+`accept` and `x-request-id` to `API_BASE_URL` at runtime, never forwards
+cookies, and only targets `API_BASE_URL`. Bodies over 1 MiB are refused. It
+answers with the standard error envelope: `503` when `API_BASE_URL` is unset,
+`502` when the backend is unreachable or redirects, `504` after a 10 s timeout.
+The forwarding code is in `app/lib/server/proxy.ts`; `/api/health` and
+`/api/metrics` are not forwarded, and metrics count every forwarded request
+under the single route `/api/v1/*`.
+
+The client in `app/lib/api/client.ts` unwraps the success envelope and throws
+`ApiError` (status, message, request id and `errors`, a map of field name to
+list of messages, as a 422 sends it); `useTasks` and `useCreateTask` in
+`app/lib/hooks/use-tasks.ts` wrap it with TanStack Query. There is no
+authentication.
+
+`x-forwarded-for` is passed through as received. Behind a reverse proxy that
+appends the client address, set `TRUST_PROXY_HOPS=1` in the backend so rate
+limits follow each client; otherwise the backend sees every user as this server.
+
+The API types in `app/lib/api/schema.d.ts` are generated from the backend's
+OpenAPI document and are never edited by hand. `app/lib/api/types.ts` reads them
+by path, so they work with any backend. After the API changes, regenerate them
+with the backend running (or from a saved file) and commit the result:
+
+```bash
+API_BASE_URL=http://localhost:3001 pnpm api:types
+API_SPEC=./openapi.json pnpm api:types
+```
 
 ---
 

@@ -12,6 +12,7 @@ const manifest: RouteManifest = {
     parentId: 'root',
     path: 'api/health',
   },
+  'routes/api.v1': { id: 'routes/api.v1', parentId: 'root', path: 'api/v1/*' },
   'routes/task': { id: 'routes/task', parentId: 'root', path: 'tasks/:id' },
   'routes/index': { id: 'routes/index', parentId: 'root', index: true },
   'routes/not-found': { id: 'routes/not-found', parentId: 'root', path: '*' },
@@ -24,6 +25,13 @@ describe('resolveRoutePattern', () => {
   })
 
   it('labels static routes with their pattern', () => {
+    expect(resolveRoutePattern(manifest, '/api/health')).toBe('/api/health')
+  })
+
+  it('labels every forwarded backend path with one bounded route', () => {
+    for (const path of ['/api/v1/tasks', '/api/v1/tasks/42', '/api/v1/a/b/c']) {
+      expect(resolveRoutePattern(manifest, path)).toBe('/api/v1/*')
+    }
     expect(resolveRoutePattern(manifest, '/api/health')).toBe('/api/health')
   })
 
