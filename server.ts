@@ -2,14 +2,16 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { createRequestListener } from '@remix-run/node-fetch-server'
 import compression from 'compression'
 import express from 'express'
 import { collectDefaultMetrics, Registry } from 'prom-client'
 import { createRequestHandler, type ServerBuild } from 'react-router'
 import type { ViteDevServer } from 'vite'
 
-import { errorHandler } from './app/lib/server/error-handler.ts'
+import {
+  createSafeRequestListener,
+  errorHandler,
+} from './app/lib/server/error-handler.ts'
 import {
   createTelemetryMiddleware,
   markMetricsHandled,
@@ -146,11 +148,11 @@ if (viteDevServer) {
 app.get(
   METRICS_PATH,
   markMetricsHandled,
-  createRequestListener(
+  createSafeRequestListener(
     createMetricsHandler({ enabled: metricsEnabled, registry })
   )
 )
-app.all('*', markRouterHandled, createRequestListener(requestHandler))
+app.all('*', markRouterHandled, createSafeRequestListener(requestHandler))
 app.use(errorHandler)
 
 httpServer.on('request', app)
