@@ -1,3 +1,4 @@
+import { createRequestListener } from '@remix-run/node-fetch-server'
 import type { ErrorRequestHandler } from 'express'
 
 /** Completion logging owns failures too. Never serialize the exception. */
@@ -21,4 +22,11 @@ export const errorHandler: ErrorRequestHandler = (
     return
   }
   res.sendStatus(badRequest ? 400 : 500)
+}
+
+/** Keep the adapter's default status handling. Its default reporter prints raw exceptions. */
+export function createSafeRequestListener(
+  handler: (request: Request) => Response | Promise<Response>
+) {
+  return createRequestListener(handler, { onError: () => undefined })
 }

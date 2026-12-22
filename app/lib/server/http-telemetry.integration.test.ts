@@ -4,7 +4,7 @@ import path from 'node:path'
 import express from 'express'
 import { Registry } from 'prom-client'
 
-import { errorHandler } from './error-handler.ts'
+import { createSafeRequestListener, errorHandler } from './error-handler.ts'
 import {
   createTelemetryMiddleware,
   markMetricsHandled,
@@ -18,6 +18,7 @@ describe('Express telemetry integration', () => {
   const metrics = createHttpMetrics(new Registry())
   let server: Server
   let baseUrl: string
+  let failStream: () => void
 
   beforeAll(async () => {
     vi.spyOn(logger, 'info').mockImplementation(() => {})
@@ -35,6 +36,29 @@ describe('Express telemetry integration', () => {
     app.use(markStaticServed(express.static(path.resolve('public'))))
     app.get('/api/metrics', markMetricsHandled, (_req, res) =>
       res.send('metrics')
+    )
+    app.get(
+      '/test-stream',
+      createSafeRequestListener(
+        (request) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('partial'))
+                failStream = () =>
+                  controller.error(
+                    new Error(`${request.method} private-marker`)
+                  )
+              },
+            })
+          )
+      )
+    )
+    app.get(
+      '/test-fetch-error',
+      createSafeRequestListener(() => {
+        throw new Error('private-marker')
+      })
     )
     app.get('/test-error', () => {
       throw new Error('unexpected failure')
@@ -102,6 +126,32 @@ describe('Express telemetry integration', () => {
       duration_ms: expect.any(Number),
     })
     errorLog.mockRestore()
+  })
+
+  it('keeps adapter failures private before and after headers', async () => {
+    const raw = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {})
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+    try {
+      const failed = await fetch(`${baseUrl}/test-fetch-error`)
+      expect(failed.status).toBe(500)
+      expect(await failed.text()).toBe('Internal Server Error')
+      expect(error).toHaveBeenCalledTimes(1)
+      const stream = await fetch(`${baseUrl}/test-stream`)
+      expect(stream.status).toBe(200)
+      failStream()
+      await expect(stream.text()).rejects.toThrow()
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
+      expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toMatchObject({
+        status: 499,
+        request_id: stream.headers.get('x-request-id'),
+      })
+      expect(raw).not.toHaveBeenCalled()
+    } finally {
+      raw.mockRestore()
+      error.mockRestore()
+      warn.mockRestore()
+    }
   })
 
   it('labels conditional static file responses with their asset routes', async () => {
