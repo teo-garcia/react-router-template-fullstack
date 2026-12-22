@@ -99,6 +99,8 @@ export const createTelemetryMiddleware =
   }: TelemetryOptions) =>
   (req: Request, res: Response, next: NextFunction): void => {
     const requestId = resolveRequestId(req.headers[REQUEST_ID_HEADER])
+    // Express builds the route handler's Fetch request from these headers.
+    req.headers[REQUEST_ID_HEADER] = requestId
     res.setHeader(REQUEST_ID_HEADER, requestId)
 
     const startedAt = performance.now()
