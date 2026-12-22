@@ -168,9 +168,10 @@ telemetry while keeping React Router's request handling untouched:
 - **Request IDs**: a valid incoming `x-request-id` (1-128 chars of
   `[A-Za-z0-9._-]`) is echoed; otherwise a UUID is generated. Every response
   carries the `x-request-id` header.
-- **Logs**: one JSON line per request on stdout in production (`timestamp`,
-  `level`, `msg: "request"`, `method`, `route`, `status`, `duration_ms`,
-  `request_id`); human-readable in development.
+- **Logs**: one JSON line per request in production (`timestamp`, `level`,
+  `msg: "request"`, `method`, `route`, `status`, `duration_ms`, `request_id`);
+  human-readable in development. Collect stdout and stderr. Client disconnects
+  log status 499, 4xx responses use warn and 5xx responses use error.
 - **Traces**: when `OTEL_ENABLED=true`, the OpenTelemetry SDK exports server
   request spans over OTLP/HTTP. The app starts and serves normally even when no
   collector is running.

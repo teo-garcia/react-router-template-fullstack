@@ -1,5 +1,6 @@
 import { Agent, createServer, get } from 'node:http'
 
+import { logger } from './logger.ts'
 import { closeConnectionsOnDrain, createGracefulShutdown } from './shutdown.ts'
 
 describe('createGracefulShutdown', () => {
@@ -33,7 +34,7 @@ describe('createGracefulShutdown', () => {
 
   it('catches and logs tracing shutdown errors, then exits 0', async () => {
     const exit = vi.fn()
-    const logError = vi.fn()
+    const logError = vi.spyOn(logger, 'error').mockImplementation(() => {})
     const failure = new Error('exporter unreachable')
     const shutdown = createGracefulShutdown({
       drain: async () => {},
@@ -41,29 +42,29 @@ describe('createGracefulShutdown', () => {
         throw failure
       },
       exit,
-      logError,
     })
 
     shutdown()
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0))
-    expect(logError).toHaveBeenCalledWith(failure)
+    expect(logError).toHaveBeenCalledWith('shutdown_failed')
+    logError.mockRestore()
   })
 
   it('catches and logs drain errors, then exits 0', async () => {
     const exit = vi.fn()
-    const logError = vi.fn()
+    const logError = vi.spyOn(logger, 'error').mockImplementation(() => {})
     const failure = new Error('close failed')
     const shutdown = createGracefulShutdown({
       drain: async () => {
         throw failure
       },
       exit,
-      logError,
     })
 
     shutdown()
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0))
-    expect(logError).toHaveBeenCalledWith(failure)
+    expect(logError).toHaveBeenCalledWith('shutdown_failed')
+    logError.mockRestore()
   })
 
   it('forces exit 1 when shutdown exceeds the bounded timeout', async () => {

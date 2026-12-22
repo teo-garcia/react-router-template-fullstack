@@ -1,5 +1,6 @@
 import { setupWorker } from 'msw/browser'
 
+import { logFailure } from '../server/logger'
 import { handlers } from './handlers'
 
 export const worker = setupWorker(...handlers)
@@ -13,9 +14,9 @@ const startMSWBrowser = async () => {
 }
 
 export function initializeMSW() {
-  workerStartPromise ??= startMSWBrowser().catch((error: unknown) => {
+  workerStartPromise ??= startMSWBrowser().catch(() => {
     workerStartPromise = undefined
-    console.error('Failed to start MSW:', error)
+    logFailure('msw_browser_start_failed')
   })
 
   return workerStartPromise

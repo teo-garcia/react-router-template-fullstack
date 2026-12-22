@@ -1,5 +1,7 @@
 import type { Server } from 'node:http'
 
+import { logFailure } from './logger.ts'
+
 export const SHUTDOWN_TIMEOUT_MS = 10_000
 export const TRACING_TIMEOUT_MS = 2_000
 
@@ -22,7 +24,6 @@ export type GracefulShutdownOptions = {
   drain: () => Promise<void>
   shutdownTracing?: () => Promise<void>
   exit?: (code: number) => void
-  logError?: (error: unknown) => void
   timeoutMs?: number
   tracingTimeoutMs?: number
 }
@@ -35,7 +36,6 @@ export const createGracefulShutdown = ({
   drain,
   shutdownTracing,
   exit = (code) => process.exit(code),
-  logError = (error) => console.error('[server] shutdown error', error),
   timeoutMs = SHUTDOWN_TIMEOUT_MS,
   tracingTimeoutMs = TRACING_TIMEOUT_MS,
 }: GracefulShutdownOptions): (() => void) => {
@@ -54,6 +54,7 @@ export const createGracefulShutdown = ({
           }),
         ])
         if (!drained) {
+          logFailure('shutdown_failed')
           exit(1)
           return
         }
@@ -71,8 +72,8 @@ export const createGracefulShutdown = ({
             if (tracingTimer) clearTimeout(tracingTimer)
           }
         }
-      } catch (error) {
-        logError(error)
+      } catch {
+        logFailure('shutdown_failed')
       } finally {
         if (drainTimer) clearTimeout(drainTimer)
       }

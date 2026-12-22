@@ -2,6 +2,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import loglevel from 'loglevel'
+
+const logger = loglevel.getLogger('postinstall')
+logger.setLevel('info', false)
+
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
@@ -25,14 +30,14 @@ try {
   )
 
   if (content === updated) {
-    console.log('✓ @react-router/node already patched or no changes needed')
+    logger.info('✓ @react-router/node already patched or no changes needed')
   } else {
     writeFileSync(reactRouterNodePath, updated, 'utf8')
-    console.log(
+    logger.info(
       '✓ Patched @react-router/node to use @remix-run/node-fetch-server'
     )
   }
-} catch (error) {
-  console.error('Warning: Could not patch @react-router/node:', error.message)
+} catch {
+  logger.warn('Warning: Could not patch @react-router/node')
   // Silently succeed to not break the install
 }

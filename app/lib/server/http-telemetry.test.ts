@@ -11,6 +11,7 @@ import {
   ROUTER_HANDLED_LOCAL,
   STATIC_SERVED_LOCAL,
 } from './http-telemetry.ts'
+import { logger } from './logger.ts'
 import { createHttpMetrics } from './metrics.ts'
 import { resolveAssetPattern } from './route-pattern.ts'
 
@@ -55,8 +56,38 @@ const setup = ({
 }
 
 describe('createTelemetryMiddleware', () => {
+  it.each(['finish', 'close'])(
+    'records only the first event when %s arrives first',
+    async (event) => {
+      const warning = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+      const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+      const { middleware } = setup()
+      const res = createResponse()
+      const next = vi.fn()
+      middleware(
+        createRequest('/tasks/private-marker', { 'x-request-id': 'probe-2' }),
+        res as unknown as Response,
+        next
+      )
+      await vi.waitFor(() => expect(next).toHaveBeenCalled())
+      res.locals[ROUTER_HANDLED_LOCAL] = true
+      res.emit(event)
+      res.emit(event === 'close' ? 'finish' : 'close')
+      const calls = [...warning.mock.calls, ...info.mock.calls]
+      expect(calls).toHaveLength(1)
+      expect(JSON.parse(String(calls[0]?.[0]))).toMatchObject({
+        level: event === 'close' ? 'warn' : 'info',
+        status: event === 'close' ? 499 : 200,
+        route: '/tasks/:id',
+        request_id: 'probe-2',
+      })
+      info.mockRestore()
+      warning.mockRestore()
+    }
+  )
+
   it('echoes the request id and records the matched route pattern', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup()
     const req = createRequest('/tasks/123', { 'x-request-id': 'probe-1' })
     const res = createResponse()
@@ -94,7 +125,7 @@ describe('createTelemetryMiddleware', () => {
   it.each(['bad id!', ''])(
     'passes the replacement for %s to the proxy',
     async (id) => {
-      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
       const { middleware } = setup()
       const req = createRequest('/tasks/123', id ? { 'x-request-id': id } : {})
       const res = createResponse()
@@ -111,7 +142,7 @@ describe('createTelemetryMiddleware', () => {
   )
 
   it('never counts requests to the metrics endpoint itself', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup({
       resolveRoute: () => '/api/metrics',
     })
@@ -131,7 +162,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('excludes metrics endpoint variants express accepts (case, trailing slash)', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup({ resolveRoute: () => 'unmatched' })
     const req = createRequest('/API/METRICS/')
     const res = createResponse()
@@ -150,7 +181,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('labels served build assets with /assets/* instead of unmatched', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup({ resolveRoute: () => 'unmatched' })
     const req = createRequest('/assets/app-abc123.js')
     const res = createResponse()
@@ -170,7 +201,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('labels other served static files with /static/*', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup({ resolveRoute: () => 'unmatched' })
     const req = createRequest('/favicon.ico')
     const res = createResponse()
@@ -189,7 +220,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('labels unserved error responses as unmatched, not static', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup({ resolveRoute: () => '/*' })
     const req = createRequest('/bad%ZZ')
     const res = createResponse()
@@ -209,7 +240,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('labels 3xx responses no route matched as redirect', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup({ resolveRoute: () => '/*' })
     const req = createRequest('/assets')
     const res = createResponse()
@@ -229,7 +260,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('keeps unmatched for router-handled requests no route matched', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup({ resolveRoute: () => 'unmatched' })
     const req = createRequest('/no/such/path')
     const res = createResponse()
@@ -249,7 +280,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('falls back to unmatched when route resolution fails', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { metrics, middleware } = setup({
       resolveRoute: () => Promise.reject(new Error('build unavailable')),
     })
@@ -268,7 +299,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('logs human-readable lines in development', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { middleware } = setup({ isProduction: false })
     const req = createRequest('/tasks/123', { 'x-request-id': 'probe-1' })
     const res = createResponse()
@@ -287,7 +318,7 @@ describe('createTelemetryMiddleware', () => {
   })
 
   it('still logs when metrics are disabled', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const logSpy = vi.spyOn(logger, 'info').mockImplementation(() => {})
     const { middleware } = setup({ enabled: false })
     const req = createRequest('/tasks/123')
     const res = createResponse()
