@@ -65,6 +65,7 @@ describe('createTelemetryMiddleware', () => {
     middleware(req, res as unknown as Response, next)
     await vi.waitFor(() => expect(next).toHaveBeenCalled())
     expect(res.headers['x-request-id']).toBe('probe-1')
+    expect(req.headers['x-request-id']).toBe('probe-1')
 
     res.locals[ROUTER_HANDLED_LOCAL] = true
     res.statusCode = 200
@@ -90,20 +91,24 @@ describe('createTelemetryMiddleware', () => {
     logSpy.mockRestore()
   })
 
-  it('generates a request id when the incoming value is invalid', async () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const { middleware } = setup()
-    const req = createRequest('/tasks/123', { 'x-request-id': 'bad id!' })
-    const res = createResponse()
+  it.each(['bad id!', ''])(
+    'passes the replacement for %s to the proxy',
+    async (id) => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const { middleware } = setup()
+      const req = createRequest('/tasks/123', id ? { 'x-request-id': id } : {})
+      const res = createResponse()
 
-    middleware(req, res as unknown as Response, vi.fn())
-    await vi.waitFor(() =>
-      expect(res.headers['x-request-id']).toMatch(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+      middleware(req, res as unknown as Response, vi.fn())
+      await vi.waitFor(() =>
+        expect(res.headers['x-request-id']).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+        )
       )
-    )
-    logSpy.mockRestore()
-  })
+      expect(req.headers['x-request-id']).toBe(res.headers['x-request-id'])
+      logSpy.mockRestore()
+    }
+  )
 
   it('never counts requests to the metrics endpoint itself', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
