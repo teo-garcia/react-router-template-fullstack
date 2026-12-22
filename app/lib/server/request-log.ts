@@ -1,6 +1,8 @@
+import { logger } from './logger.ts'
+
 export type RequestLogEntry = {
   timestamp: string
-  level: 'info'
+  level: 'info' | 'warn' | 'error'
   msg: 'request'
   method: string
   route: string
@@ -23,7 +25,7 @@ export const createRequestLogEntry = ({
   requestId: string
 }): RequestLogEntry => ({
   timestamp: new Date().toISOString(),
-  level: 'info',
+  level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info',
   msg: 'request',
   method,
   route,
@@ -38,10 +40,10 @@ export const logRequest = (
   isProduction: boolean
 ): void => {
   if (isProduction) {
-    console.log(JSON.stringify(entry))
+    logger[entry.level](JSON.stringify(entry))
     return
   }
-  console.log(
+  logger[entry.level](
     `${entry.request_id} ${entry.method} ${entry.route} ${entry.status} ${entry.duration_ms}ms`
   )
 }

@@ -9,13 +9,14 @@ import { collectDefaultMetrics, Registry } from 'prom-client'
 import { createRequestHandler, type ServerBuild } from 'react-router'
 import type { ViteDevServer } from 'vite'
 
-import { createErrorHandler } from './app/lib/server/error-handler.ts'
+import { errorHandler } from './app/lib/server/error-handler.ts'
 import {
   createTelemetryMiddleware,
   markMetricsHandled,
   markRouterHandled,
   markStaticServed,
 } from './app/lib/server/http-telemetry.ts'
+import { logFailure, logStarted } from './app/lib/server/logger.ts'
 import {
   createHttpMetrics,
   createMetricsHandler,
@@ -57,6 +58,11 @@ const parsePort = (value: string | undefined): number | undefined => {
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined
 }
 
+function startupFailed(): never {
+  logFailure('startup_failed')
+  process.exit(1)
+}
+
 const port =
   parsePort(readFlag('--port')) ?? parsePort(process.env.PORT) ?? 3000
 const host = readFlag('--host') ?? process.env.HOST
@@ -83,7 +89,7 @@ let viteDevServer: ViteDevServer | undefined
 
 if (isProduction) {
   const buildUrl = pathToFileURL(path.resolve('build/server/index.js')).href
-  const build = (await import(buildUrl)) as ServerBuild
+  const build = (await import(buildUrl).catch(startupFailed)) as ServerBuild
   requestHandler = createRequestHandler(build, 'production')
   resolveRoute = (pathname) => resolveRoutePattern(build.routes, pathname)
 } else {
@@ -145,11 +151,13 @@ app.get(
   )
 )
 app.all('*', markRouterHandled, createRequestListener(requestHandler))
-app.use(createErrorHandler(isProduction))
+app.use(errorHandler)
 
 httpServer.on('request', app)
+httpServer.once('error', startupFailed)
 httpServer.listen(port, host, () => {
-  console.log(`[server] http://localhost:${port} (${process.env.NODE_ENV})`)
+  httpServer.off('error', startupFailed)
+  logStarted(port)
 })
 
 // Drain in-flight requests first, then flush tracing (errors caught and

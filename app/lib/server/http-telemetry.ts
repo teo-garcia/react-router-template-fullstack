@@ -126,10 +126,14 @@ export const createTelemetryMiddleware =
           return UNMATCHED_ROUTE
         }
 
-        res.once('finish', () => {
+        let endSpan: ((status: number, route: string) => void) | undefined
+        let completed = false
+        const complete = (status: number) => {
+          if (completed) return
+          completed = true
           const durationMs = performance.now() - startedAt
-          const status = res.statusCode
           const route = finalRoute()
+          endSpan?.(status, route)
           if (metrics && !res.locals[METRICS_HANDLED_LOCAL]) {
             metrics.observeRequest({ method, route, status }, durationMs / 1000)
           }
@@ -143,7 +147,14 @@ export const createTelemetryMiddleware =
             }),
             isProduction
           )
-        })
+        }
+        res.once('finish', () => complete(res.statusCode))
+        res.once('close', () => complete(499))
+        // A development build may still be loading when the client leaves.
+        if (res.destroyed) {
+          complete(499)
+          return
+        }
 
         if (!tracer) {
           next()
@@ -166,23 +177,17 @@ export const createTelemetryMiddleware =
           parentContext
         )
 
-        let spanEnded = false
-        const endSpan = () => {
-          if (spanEnded) return
-          spanEnded = true
-          const route = finalRoute()
+        endSpan = (status, route) => {
           if (route !== initialRoute) {
             span.updateName(`${method} ${route}`)
             span.setAttribute(ATTR_HTTP_ROUTE, route)
           }
-          span.setAttribute(ATTR_HTTP_RESPONSE_STATUS_CODE, res.statusCode)
-          if (res.statusCode >= 500) {
+          span.setAttribute(ATTR_HTTP_RESPONSE_STATUS_CODE, status)
+          if (status >= 500) {
             span.setStatus({ code: SpanStatusCode.ERROR })
           }
           span.end()
         }
-        res.once('finish', endSpan)
-        res.once('close', endSpan)
 
         context.with(trace.setSpan(parentContext, span), () => next())
       })
