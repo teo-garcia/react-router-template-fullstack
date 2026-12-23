@@ -11,8 +11,7 @@ testing**
 [![React Router](https://img.shields.io/badge/React_Router-7-CA4245?logo=react-router&logoColor=white)](https://reactrouter.com)
 [![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)](https://vite.dev)
 
-Part of the [@teo-garcia/templates](https://github.com/teo-garcia/templates)
-ecosystem
+Part of the [@teo-garcia/stack](https://github.com/teo-garcia/stack) ecosystem
 
 </div>
 
@@ -214,13 +213,11 @@ violations fail) on the home and not-found pages in light and dark mode.
 
 ## Related Templates
 
-| Template                     | Description                 |
-| ---------------------------- | --------------------------- |
-| `next-template-fullstack`    | Next.js full-stack template |
-| `expo-template-mobile`       | Expo mobile app             |
-| `nest-template-monolith`     | NestJS backend              |
-| `nest-template-microservice` | NestJS microservice         |
-| `fastapi-template-monolith`  | FastAPI backend             |
+| Template                    | Description                 |
+| --------------------------- | --------------------------- |
+| `next-template-fullstack`   | Next.js full-stack template |
+| `nest-template-monolith`    | NestJS backend              |
+| `fastapi-template-monolith` | FastAPI backend             |
 
 ---
 
