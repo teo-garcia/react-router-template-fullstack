@@ -4,10 +4,10 @@ allowBuilds:
 
 overrides:
   "@mjackson/node-fetch-server": "npm:@remix-run/node-fetch-server@^0.14.0"
-  "browserslist@<=4.28.6": 4.29.6
+  "browserslist@<=4.28.6": 4.30.0
   "cross-spawn@>=7.0.0 <7.1.0": "7.1.2"
   "fast-uri@>=3.0.0 <3.1.9": 3.1.9
   "lodash-es@<=4.17.23": 4.18.1
   "source-map-js@<1.2.2": "1.3.0"
   "shell-quote@<1.11.0": "1.12.0"
-  "ws@>=8.0.0 <8.23.0": "8.23.2"
+  "ws@>=8.0.0 <8.23.0": "8.23.4"
