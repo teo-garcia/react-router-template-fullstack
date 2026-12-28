@@ -3,7 +3,6 @@ allowBuilds:
   msw: true
 
 overrides:
-  "@vercel/static-config@3.4.5>ajv": 8.20.0
   "@mjackson/node-fetch-server": "npm:@remix-run/node-fetch-server@^0.14.0"
   "browserslist@<=4.28.6": 4.29.6
   "cross-spawn@>=7.0.0 <7.1.0": "7.1.2"

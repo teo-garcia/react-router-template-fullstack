@@ -18,9 +18,9 @@ Setup, commands, and settings are in the README.
 - The browser calls `/api/v1` on this app, which forwards it to `API_BASE_URL`.
   Cookies and authorization are deliberately not forwarded; decide that when the
   project adds login.
-- A new external script, font, image, or API host must be added to both
-  `app/lib/server/security-headers.ts` and `vercel.json`. A test keeps them
-  equal.
+- Add new external script, font, image or API hosts to the appropriate directive
+  in `app/lib/server/security-headers.ts`. Check the served headers with
+  `pnpm test:e2e`.
 - `server.ts` is the real server in development and production. Node runs it
   directly, so it and its imports need `.ts` extensions and syntax that can be
   stripped: no enums, namespaces, or parameter properties.

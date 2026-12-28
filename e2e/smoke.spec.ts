@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
 
+import { securityHeaders } from '../app/lib/server/security-headers'
+
 const axeSource = readFileSync(
   createRequire(join(process.cwd(), 'package.json')).resolve(
     'axe-core/axe.min.js'
@@ -39,6 +41,17 @@ const seriousViolations = async (page: Page) => {
 test('home page loads', async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveTitle(/Home/)
+})
+
+test('the server applies security headers to pages, API responses and errors', async ({
+  request,
+}) => {
+  for (const path of ['/', '/api/health', '/this-page-does-not-exist']) {
+    const response = await request.get(path)
+    for (const [name, value] of securityHeaders) {
+      expect(response.headers()[name.toLowerCase()], path).toBe(value)
+    }
+  }
 })
 
 for (const colorScheme of ['light', 'dark'] as const) {

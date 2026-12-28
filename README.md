@@ -213,8 +213,8 @@ telemetry while keeping React Router's request handling untouched:
 `app/lib/server/security-headers.ts` is the header baseline: Content Security
 Policy, Cross-Origin-Opener-Policy, Permissions-Policy, Referrer-Policy,
 X-Content-Type-Options, and X-Frame-Options. `server.ts` sends them on every
-response (pages, assets, API, errors), and a unit test keeps them identical to
-`vercel.json`, which applies them on Vercel.
+response, including pages, assets, API responses and errors. The browser suite
+checks the headers returned by the server.
 
 HSTS is intentionally deployment-owned because TLS termination and domain
 preload policy belong to the hosting layer.
