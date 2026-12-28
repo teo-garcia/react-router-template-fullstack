@@ -1,21 +1,17 @@
-import { readFileSync } from 'node:fs'
-
 import { describe, expect, it } from 'vitest'
 
 import { securityHeaders } from './security-headers.ts'
 
 describe('securityHeaders', () => {
-  it('matches the headers configured in vercel.json', () => {
-    const config = JSON.parse(
-      readFileSync(new URL('../../../vercel.json', import.meta.url), 'utf8')
-    ) as { headers: { headers: { key: string; value: string }[] }[] }
-    const vercel = config.headers
-      .flatMap((rule) => rule.headers)
-      .map(({ key, value }) => [key, value] as const)
-
-    expect(Object.fromEntries(securityHeaders)).toEqual(
-      Object.fromEntries(vercel)
+  it('restricts cross-origin access and browser permissions', () => {
+    const headers = Object.fromEntries(securityHeaders)
+    expect(headers['Cross-Origin-Opener-Policy']).toBe('same-origin')
+    expect(headers['Referrer-Policy']).toBe('strict-origin-when-cross-origin')
+    expect(headers['Permissions-Policy']).toBe(
+      'camera=(), microphone=(), geolocation=(), browsing-topics=()'
     )
+    expect(headers['Content-Security-Policy']).toContain("default-src 'self'")
+    expect(headers['Content-Security-Policy']).toContain("object-src 'none'")
   })
 
   it('denies framing and sniffing', () => {

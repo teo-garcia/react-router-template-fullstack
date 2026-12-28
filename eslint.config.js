@@ -7,5 +7,6 @@ export default defineConfig([
   ...shared,
   ...sharedReact,
   ...sharedPlaywright,
+  { ignores: ['.vercel*', 'vercel.ts'] },
   { rules: { 'no-console': 'error' } },
 ])
