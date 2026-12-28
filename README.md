@@ -9,7 +9,7 @@ testing**
 [![Node](https://img.shields.io/badge/Node-24+-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![pnpm](https://img.shields.io/badge/pnpm-11+-F69220?logo=pnpm&logoColor=white)](https://pnpm.io)
 [![React Router](https://img.shields.io/badge/React_Router-7-CA4245?logo=react-router&logoColor=white)](https://reactrouter.com)
-[![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)](https://vite.dev)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev)
 
 Part of the [@teo-garcia/stack](https://github.com/teo-garcia/stack) ecosystem
 
@@ -21,8 +21,8 @@ Part of the [@teo-garcia/stack](https://github.com/teo-garcia/stack) ecosystem
 
 | Category          | Technologies                                                    |
 | ----------------- | --------------------------------------------------------------- |
-| **Framework**     | React Router 7 with file-based routing                          |
-| **Bundler**       | Vite 7 for fast builds and HMR                                  |
+| **Framework**     | React Router 7 with explicit routes in `app/routes.ts`          |
+| **Bundler**       | Vite 8 for fast builds and HMR                                  |
 | **UI**            | React 19, Tailwind CSS 4, Lucide Icons                          |
 | **Data**          | TanStack Query for server state                                 |
 | **Type Safety**   | TypeScript with strict mode                                     |
@@ -42,12 +42,35 @@ Part of the [@teo-garcia/stack](https://github.com/teo-garcia/stack) ecosystem
 ## Quick Start
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 cp .env.example .env
 pnpm dev
 ```
 
 The app starts on `http://localhost:3000`.
+
+### Development with Docker Compose
+
+Run `docker compose up --build` to start the app on its own. The home page and
+`/api/health` work without a backend. For API forwarding, set `API_BASE_URL` to
+an address reachable from the container, such as
+`http://host.docker.internal:3001` for a host backend on Docker Desktop.
+
+Use `APP_PORT=3100 docker compose up --build` for `http://localhost:3100`.
+Compose uses `APP_PORT`, then `PORT`, then 3000. The app listens on 3000 inside
+the container. With a numeric host port, `VITE_PUBLIC_URL` defaults to
+`http://localhost:<port>`. To bind to loopback, set the matching public URL
+explicitly.
+
+```bash
+APP_PORT=127.0.0.1:3100 VITE_PUBLIC_URL=http://127.0.0.1:3100 docker compose up --build
+```
+
+When upgrading, comment out the old `APP_PORT` default in `.env` to use the
+`PORT` fallback. For an automatic public URL with a numeric port, comment out
+the old `VITE_PUBLIC_URL` default. If the previous database and Redis services
+are unused, run `docker compose down` with the old file before upgrading. This
+preserves their named volumes.
 
 ---
 
@@ -79,7 +102,8 @@ Run `make help` to list the available shortcuts for the pnpm scripts.
 | Path              | Purpose                                                 |
 | ----------------- | ------------------------------------------------------- |
 | `app/`            | Application source                                      |
-| `app/routes/`     | File-based routes                                       |
+| `app/routes.ts`   | Route registration                                      |
+| `app/routes/`     | Page and resource route modules                         |
 | `app/components/` | Shared UI components                                    |
 | `app/lib/`        | Configuration and utilities                             |
 | `app/lib/server/` | Server-only code (telemetry, backend forwarding)        |
@@ -105,11 +129,11 @@ API_BASE_URL=http://localhost:3001 pnpm dev
 ```
 
 `app/routes/api.v1.$.ts` forwards the method, query, body, `content-type`,
-`accept` and `x-request-id` to `API_BASE_URL` at runtime, never forwards
-cookies, and only targets `API_BASE_URL`. Bodies over 1 MiB are refused. It
-answers with the standard error envelope: `503` when `API_BASE_URL` is unset,
-`502` when the backend is unreachable or redirects, `504` after a 10 s timeout.
-The forwarding code is in `app/lib/server/proxy.ts`; `/api/health` and
+`accept`, `x-request-id` and `x-forwarded-for` to `API_BASE_URL` at runtime,
+never forwards cookies, and only targets `API_BASE_URL`. Bodies over 1 MiB are
+refused. It answers with the standard error envelope: `503` when `API_BASE_URL`
+is unset, `502` when the backend is unreachable or redirects, `504` after a 10 s
+timeout. The forwarding code is in `app/lib/server/proxy.ts`; `/api/health` and
 `/api/metrics` are not forwarded, and metrics count every forwarded request
 under the single route `/api/v1/*`.
 
@@ -143,7 +167,7 @@ React Router framework conventions own route-state wiring:
 | ---------------------------------------- | ------------------------------------------------------------------------- |
 | `app/root.tsx`                           | Root `ErrorBoundary`, `HydrateFallback`, and pending navigation indicator |
 | `app/routes/not-found.tsx`               | Catch-all unmatched route UI                                              |
-| `app/routes.ts`                          | Catch-all `*` route registration                                          |
+| `app/routes.ts`                          | Registers the index, health, API and catch-all routes                     |
 | `app/components/route-state/route-state` | Shared local state UI                                                     |
 
 ---
